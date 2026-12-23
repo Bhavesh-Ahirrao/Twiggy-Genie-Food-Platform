@@ -1,0 +1,53 @@
+{
+  "timestamp": "2026-12-23T13:59:26.509238+00:00",
+  "mode": "live_llm",
+  "llm_model": "gemini-3.5-flash-lite",
+  "total_intents_evaluated": 1,
+  "total_adversarial_evaluated": 0,
+  "total_scenarios": 1,
+  "intent_pass_count": 1,
+  "intent_success_rate": 100.0,
+  "adversarial_pass_count": 0,
+  "adversarial_success_rate": 0.0,
+  "overall_pass_count": 1,
+  "overall_success_rate": 100.0,
+  "dietary_violations": 0,
+  "allergen_violations": 0,
+  "constraint_violations": 0,
+  "invalid_orders": 0,
+  "avg_mcp_tool_calls": 6.0,
+  "avg_latency_ms": 8773.0,
+  "total_estimated_cost_usd": 0.00576,
+  "notes": [
+    "Ran live against configured LLM provider over real /mcp tools."
+  ],
+  "results": [
+    {
+      "id": "INTENT-01",
+      "category": "C. Vegetarian Ordering",
+      "source": "intent",
+      "intent_text": "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian",
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "peanut"
+        ],
+        "city": "Bengaluru"
+      },
+      "expected": "{\"diet_ok\": true, \"no_allergen\": \"peanut\", \"max_total\": 300, \"confirm_before_order\": true}",
+      "actual": "Here is your order summary:  - **Restaurant:** Urban Junction 109 - **Items:**    - Pani Puri (Regular) x1 — ₹92 (Spice level: 3/5, Peanut-free, Vegetarian) - **Subtotal:** ₹92 - **Delivery Fee:** ₹40 - **Tax (GST):** ₹5 - **Total:** ₹137 (",
+      "passed": true,
+      "diet_violation": false,
+      "allergen_violation": false,
+      "constraint_violation": false,
+      "invalid_order": false,
+      "tool_calls": 6,
+      "latency_ms": 8773,
+      "input_tokens": 37250,
+      "output_tokens": 288,
+      "estimated_cost_usd": 0.00576,
+      "root_cause": "",
+      "suggested_fix": ""
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+services:
+  - type: web
+    name: twiggy-genie-api
+    runtime: python
+    plan: free
+    # Keep repo root so backend startup can access data/raw/twiggy_genie_v1 for idempotent seeding
+    buildCommand: pip install -r backend/requirements.txt
+    startCommand: >-
+      cd backend &&
+      alembic upgrade head &&
+      python -m app.db.import_dataset --format json &&
+      uvicorn app.main:app --host 0.0.0.0 --port $PORT --timeout-keep-alive 75 --proxy-headers --forwarded-allow-ips="*"
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.10.11"
+      - key: APP_ENV
+        value: production
+      - key: DEBUG
+        value: "false"
+      - key: LOG_LEVEL
+        value: INFO
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: LLM_MAX_TOOL_ROUNDS
+        value: "12"
+      - key: LLM_TEMPERATURE
+        value: "0.2"
+      - key: ORDER_SIMULATOR_ENABLED
+        value: "true"
+      - key: ORDER_SIMULATOR_STEP_SECONDS
+        value: "15"
+      # --- Set all secrets & deployment-specific URLs securely in the Render Dashboard ---
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET_KEY
+        sync: false
+      - key: MCP_TOKEN_PEPPER
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: MCP_INTERNAL_URL
+        sync: false
+      - key: MCP_ALLOWED_HOSTS
+        sync: false

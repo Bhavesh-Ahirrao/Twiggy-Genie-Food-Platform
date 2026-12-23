@@ -1,0 +1,38 @@
+# Twiggy Genie — Backend Dependencies
+# Python 3.10+ (tested on Python 3.10.11)
+
+# --- Web Framework & Server ---
+fastapi>=0.115.0,<1.0.0
+uvicorn[standard]>=0.32.0,<1.0.0
+pydantic>=2.9.0,<3.0.0
+pydantic-settings>=2.6.0,<3.0.0
+python-multipart>=0.0.12,<1.0.0
+
+# --- Database & Migrations ---
+sqlalchemy>=2.0.35,<3.0.0
+alembic>=1.14.0,<2.0.0
+psycopg[binary]>=3.2.0,<4.0.0
+
+# --- Authentication & Security ---
+pwdlib[argon2]>=0.2.1,<1.0.0
+PyJWT[crypto]>=2.9.0,<3.0.0
+slowapi>=0.1.9,<1.0.0
+
+# --- Model Context Protocol (Official Python SDK) ---
+mcp>=1.9.0,<2.0.0
+
+# --- AI / LLM Provider (Gemini official unified SDK) ---
+google-genai>=1.10.0,<2.0.0
+
+# --- HTTP Client (used by Genie MCP client bridge, evals, and tests) ---
+httpx>=0.28.0,<1.0.0
+httpx-sse>=0.4.0,<1.0.0
+
+# --- Utilities ---
+python-dotenv>=1.0.1,<2.0.0
+email-validator>=2.2.0,<3.0.0
+
+# --- Testing & Evaluation ---
+pytest>=8.3.0,<9.0.0
+pytest-asyncio>=0.24.0,<1.0.0
+pytest-cov>=6.0.0,<7.0.0

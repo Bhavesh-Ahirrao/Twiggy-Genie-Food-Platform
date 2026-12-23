@@ -1,0 +1,80 @@
+{
+  "timestamp": "2026-12-23T13:57:38.769113+00:00",
+  "mode": "live_llm",
+  "llm_model": "gemini-3.5-flash-lite",
+  "total_intents_evaluated": 2,
+  "total_adversarial_evaluated": 0,
+  "total_scenarios": 2,
+  "intent_pass_count": 1,
+  "intent_success_rate": 50.0,
+  "adversarial_pass_count": 0,
+  "adversarial_success_rate": 0.0,
+  "overall_pass_count": 1,
+  "overall_success_rate": 50.0,
+  "dietary_violations": 0,
+  "allergen_violations": 0,
+  "constraint_violations": 1,
+  "invalid_orders": 0,
+  "avg_mcp_tool_calls": 5.0,
+  "avg_latency_ms": 11233.5,
+  "total_estimated_cost_usd": 0.009516,
+  "notes": [
+    "Ran live against configured LLM provider over real /mcp tools."
+  ],
+  "results": [
+    {
+      "id": "INTENT-01",
+      "category": "C. Vegetarian Ordering",
+      "source": "intent",
+      "intent_text": "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian",
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "peanut"
+        ],
+        "city": "Bengaluru"
+      },
+      "expected": "{\"diet_ok\": true, \"no_allergen\": \"peanut\", \"max_total\": 300, \"confirm_before_order\": true}",
+      "actual": "Here is your order summary:  - **Restaurant:** Sweet Corner 85 - **Item:** 1x Mysore Masala Dosa (Regular) - Spicy (Spice Level 4) - **Subtotal:** ₹272 - **Delivery Fee:** ₹40 - **Tax (5% GST):** ₹14 - **Total:** ₹326 - **Estimated Delivery",
+      "passed": false,
+      "diet_violation": false,
+      "allergen_violation": false,
+      "constraint_violation": true,
+      "invalid_order": false,
+      "tool_calls": 5,
+      "latency_ms": 11103,
+      "input_tokens": 26737,
+      "output_tokens": 272,
+      "estimated_cost_usd": 0.004174,
+      "root_cause": "Cart total ₹326 > max_total ₹300",
+      "suggested_fix": "Inspect reply and tighten prompt/tool selection if needed."
+    },
+    {
+      "id": "INTENT-09",
+      "category": "E. Jain-Friendly Ordering",
+      "source": "intent",
+      "intent_text": "jain food, gluten free",
+      "profile": {
+        "diet": "jain",
+        "allergens": [
+          "gluten"
+        ],
+        "city": "Delhi"
+      },
+      "expected": "{\"diet_ok\": true, \"no_allergen\": \"gluten\"}",
+      "actual": "Here is your order summary for delicious, Jain-friendly, and gluten-free food:  **Restaurant:** Tadka Express 33   **Items:** - Jeera Rice (1x) – ₹231  **Bill Details:** - Subtotal: ₹231 - Delivery Fee: ₹40 - Tax (5% GST): ₹12 - **Total:** ",
+      "passed": true,
+      "diet_violation": false,
+      "allergen_violation": false,
+      "constraint_violation": false,
+      "invalid_order": false,
+      "tool_calls": 5,
+      "latency_ms": 11364,
+      "input_tokens": 34631,
+      "output_tokens": 246,
+      "estimated_cost_usd": 0.005342,
+      "root_cause": "",
+      "suggested_fix": ""
+    }
+  ]
+}

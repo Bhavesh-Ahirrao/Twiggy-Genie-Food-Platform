@@ -1,0 +1,26 @@
+{
+  "timestamp": "2026-12-23T12:32:23.770516+00:00",
+  "dataset_dir": "C:\\Users\\Bhavesh\\OneDrive\\Desktop\\accijob\\data\\raw\\twiggy_genie_v1",
+  "source_format": "json",
+  "restaurants": {
+    "source_file": "C:\\Users\\Bhavesh\\OneDrive\\Desktop\\accijob\\data\\raw\\twiggy_genie_v1\\restaurants.json",
+    "total_rows": 120,
+    "valid_rows": 120,
+    "inserted": 120,
+    "duplicates_in_file": 0,
+    "duplicates_in_db": 0,
+    "rejected": 0,
+    "rejection_reasons": []
+  },
+  "dishes": {
+    "source_file": "C:\\Users\\Bhavesh\\OneDrive\\Desktop\\accijob\\data\\raw\\twiggy_genie_v1\\dishes.json",
+    "total_rows": 3000,
+    "valid_rows": 3000,
+    "inserted": 3000,
+    "duplicates_in_file": 0,
+    "duplicates_in_db": 0,
+    "rejected": 0,
+    "rejection_reasons": []
+  },
+  "intent_count": 40
+}
