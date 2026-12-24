@@ -5,10 +5,17 @@ import type {
   ConversationSummary,
   DietPreference,
   GenieChatResponse,
+  GroupInvitePreview,
+  GroupOrder,
+  GroupOrderCreated,
+  GroupOrderPreview,
+  GroupOrderSummary,
+  GroupSplitMode,
   Order,
   OrderPreview,
   PreferenceMemory,
   ProfileUpdatePayload,
+  RecommendationsResponse,
   RestaurantMenuResponse,
   RestaurantSearchResponse,
   ToolTraceEntry,
@@ -84,6 +91,16 @@ const FRIENDLY_ERROR_BY_CODE: Record<string, string> = {
     "Your cart already contains items from another restaurant. Clear your cart or choose to replace it.",
   ORDER_NOT_CANCELLABLE: "This order can no longer be cancelled because preparation has already started.",
   ORDER_ALREADY_CANCELLED: "This order has already been cancelled.",
+  GROUP_INVITE_EXPIRED: "This group order invitation link has expired.",
+  GROUP_ORDER_FULL: "This group order has reached its maximum number of participants.",
+  GROUP_ORDER_NOT_OPEN: "This group order is no longer accepting new participants.",
+  GROUP_ORDER_LOCKED: "This group order is closed for edits while the host reviews checkout.",
+  GROUP_VERSION_CONFLICT: "Someone just updated the group cart. We refreshed it—please try again.",
+  GROUP_CONCURRENT_MODIFICATION: "Another change happened at the same time. Please refresh and try again.",
+  GROUP_MUST_BE_LOCKED: "Close (lock) the group order before previewing or checking out.",
+  GROUP_ALREADY_CHECKED_OUT: "This group order has already been checked out.",
+  HOST_ONLY_ACTION: "Only the group order creator can perform this action.",
+  ITEM_OWNER_REQUIRED: "You can only update or remove your own items.",
 };
 
 function formatApiMessage(status: number, code: string, fallback: string): string {
@@ -228,6 +245,15 @@ export const api = {
     );
   },
 
+  getRecommendations: (params: { city?: string; limit?: number; max_budget?: number } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.city) qs.set("city", params.city);
+    if (params.limit !== undefined) qs.set("limit", String(params.limit));
+    if (params.max_budget !== undefined) qs.set("max_budget", String(params.max_budget));
+    const query = qs.toString();
+    return request<RecommendationsResponse>(`/api/recommendations${query ? `?${query}` : ""}`);
+  },
+
   // Cart
   getCart: () => request<Cart>("/api/cart"),
   addToCart: (payload: {
@@ -290,6 +316,102 @@ export const api = {
     request<GenieChatResponse>("/api/genie/chat", {
       method: "POST",
       body: JSON.stringify(payload),
+    }),
+
+  // Group Orders
+  createGroupOrder: (payload: {
+    restaurant_id: string;
+    title: string;
+    split_mode?: GroupSplitMode;
+    delivery_address?: string;
+    max_members?: number;
+    expires_in_minutes?: number;
+  }) =>
+    request<GroupOrderCreated>("/api/group-orders", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  listGroupOrders: () => request<GroupOrderSummary[]>("/api/group-orders"),
+  previewGroupInvite: (token: string) =>
+    request<GroupInvitePreview>(`/api/group-orders/invite/${encodeURIComponent(token)}`, {
+      auth: false,
+    }),
+  joinGroupOrder: (payload: { invite_token: string; display_name?: string }) =>
+    request<GroupOrder>("/api/group-orders/join", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  getGroupOrder: (groupId: string) =>
+    request<GroupOrder>(`/api/group-orders/${encodeURIComponent(groupId)}`),
+  addGroupItem: (
+    groupId: string,
+    payload: {
+      dish_id: string;
+      quantity?: number;
+      special_instructions?: string;
+      expected_version?: number;
+    }
+  ) =>
+    request<GroupOrder>(`/api/group-orders/${encodeURIComponent(groupId)}/items`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateGroupItem: (
+    groupId: string,
+    itemId: string,
+    payload: { quantity: number; special_instructions?: string; expected_version?: number }
+  ) =>
+    request<GroupOrder>(
+      `/api/group-orders/${encodeURIComponent(groupId)}/items/${encodeURIComponent(itemId)}`,
+      {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      }
+    ),
+  removeGroupItem: (groupId: string, itemId: string) =>
+    request<GroupOrder>(
+      `/api/group-orders/${encodeURIComponent(groupId)}/items/${encodeURIComponent(itemId)}`,
+      {
+        method: "DELETE",
+      }
+    ),
+  setGroupReady: (groupId: string, ready: boolean) =>
+    request<GroupOrder>(`/api/group-orders/${encodeURIComponent(groupId)}/ready`, {
+      method: "POST",
+      body: JSON.stringify({ ready }),
+    }),
+  lockGroupOrder: (groupId: string) =>
+    request<GroupOrder>(`/api/group-orders/${encodeURIComponent(groupId)}/lock`, {
+      method: "POST",
+    }),
+  unlockGroupOrder: (groupId: string) =>
+    request<GroupOrder>(`/api/group-orders/${encodeURIComponent(groupId)}/unlock`, {
+      method: "POST",
+    }),
+  previewGroupOrder: (groupId: string, deliveryAddress?: string) =>
+    request<GroupOrderPreview>(`/api/group-orders/${encodeURIComponent(groupId)}/preview`, {
+      method: "POST",
+      body: JSON.stringify(deliveryAddress ? { delivery_address: deliveryAddress } : {}),
+    }),
+  placeGroupOrder: (
+    groupId: string,
+    payload: {
+      confirmation_token: string;
+      user_confirmed: boolean;
+      high_value_confirmed: boolean;
+      delivery_address?: string;
+      idempotency_key?: string;
+    }
+  ) =>
+    request<Order>(`/api/group-orders/${encodeURIComponent(groupId)}/place-order`, {
+      method: "POST",
+      headers: payload.idempotency_key ? { "X-Idempotency-Key": payload.idempotency_key } : undefined,
+      body: JSON.stringify(payload),
+    }),
+  cancelGroupOrder: (groupId: string, reason?: string) =>
+    request<GroupOrder>(`/api/group-orders/${encodeURIComponent(groupId)}/cancel`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
     }),
 };
 

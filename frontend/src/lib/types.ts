@@ -263,3 +263,181 @@ export interface PreferenceMemory {
     count: number;
   }[];
 }
+
+export type GroupOrderStatus = "OPEN" | "LOCKED" | "CHECKED_OUT" | "CANCELLED" | "EXPIRED";
+export type GroupSplitMode = "BY_ITEM" | "EQUAL";
+
+export interface GroupInvitePreview {
+  title: string;
+  restaurant_id: string;
+  restaurant_name: string;
+  restaurant_cuisine: string;
+  restaurant_is_open: boolean;
+  city: string;
+  status: GroupOrderStatus;
+  member_count: number;
+  max_members: number;
+  expires_at: string;
+  is_expired: boolean;
+  is_joinable: boolean;
+}
+
+export interface GroupOrderItem {
+  id: string;
+  member_id: string;
+  member_user_id: string;
+  member_display_name: string;
+  dish_id: string;
+  dish_name: string;
+  unit_price: number;
+  quantity: number;
+  line_total: number;
+  veg_type: "veg" | "egg" | "nonveg";
+  jain_friendly: boolean;
+  allergens: string[];
+  prep_minutes: number;
+  special_instructions: string;
+}
+
+export interface GroupMemberShare {
+  member_id: string;
+  user_id: string;
+  display_name: string;
+  role: "HOST" | "MEMBER";
+  status: "JOINED" | "READY" | "LEFT";
+  diet: string;
+  items_subtotal: number;
+  delivery_share: number;
+  tax_share: number;
+  total_share: number;
+  item_count: number;
+  items: GroupOrderItem[];
+}
+
+export interface GroupOrderSummary {
+  id: string;
+  title: string;
+  restaurant_id: string;
+  restaurant_name: string;
+  city: string;
+  status: GroupOrderStatus;
+  my_role: "HOST" | "MEMBER";
+  member_count: number;
+  item_count: number;
+  total: number;
+  order_id: string | null;
+  expires_at: string;
+  updated_at: string;
+}
+
+export interface GroupOrder {
+  id: string;
+  title: string;
+  host_user_id: string;
+  my_user_id: string;
+  my_role: "HOST" | "MEMBER";
+  my_member_id: string;
+  restaurant_id: string;
+  restaurant_name: string;
+  restaurant_cuisine: string;
+  restaurant_is_open: boolean;
+  city: string;
+  delivery_address: string;
+  status: GroupOrderStatus;
+  split_mode: GroupSplitMode;
+  max_members: number;
+  version: number;
+  order_id: string | null;
+  subtotal: number;
+  delivery_fee: number;
+  tax: number;
+  total: number;
+  eta_minutes: number;
+  default_budget: number;
+  exceeds_budget: boolean;
+  requires_high_value_confirm: boolean;
+  safety_warnings: string[];
+  members: GroupMemberShare[];
+  expires_at: string;
+  is_expired: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface GroupOrderCreated {
+  group: GroupOrder;
+  invite_token: string;
+  invite_path: string;
+}
+
+export interface GroupOrderPreview {
+  confirmation_token: string;
+  confirmation_id: string;
+  group_order_id: string;
+  group_version: number;
+  restaurant_id: string;
+  restaurant_name: string;
+  delivery_address: string;
+  city: string;
+  split_mode: GroupSplitMode;
+  member_shares: GroupMemberShare[];
+  subtotal: number;
+  delivery_fee: number;
+  tax: number;
+  total: number;
+  eta_minutes: number;
+  default_budget: number;
+  exceeds_budget: boolean;
+  requires_high_value_confirm: boolean;
+  warnings: string[];
+  expires_at: string;
+}
+
+export interface TimeContext {
+  meal_slot: "morning" | "afternoon" | "evening" | "night";
+  label: string;
+  local_time_ist: string;
+  hour_ist: number;
+}
+
+export interface WeatherContext {
+  city: string;
+  condition: "rainy" | "hot" | "cold" | "pleasant" | "unavailable";
+  label: string;
+  temp_c: number | null;
+  weather_code: number | null;
+  source: string;
+  available: boolean;
+}
+
+export interface RecommendedDish {
+  dish_id: string;
+  dish_name: string;
+  restaurant_id: string;
+  restaurant_name: string;
+  city: string;
+  cuisine: string;
+  price: number;
+  estimated_total: number;
+  veg_type: "veg" | "egg" | "nonveg";
+  jain_friendly: boolean;
+  spice_level: number;
+  allergens: string[];
+  prep_minutes: number;
+  dish_rating: number;
+  restaurant_rating: number;
+  eta_minutes: number;
+  tag_label: string;
+  reason: string;
+  score: number;
+}
+
+export interface RecommendationsResponse {
+  city: string;
+  time_context: TimeContext;
+  weather: WeatherContext;
+  budget_applied: number | null;
+  diet_applied: string | null;
+  allergens_applied: string[];
+  items: RecommendedDish[];
+}

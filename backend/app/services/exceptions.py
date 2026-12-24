@@ -26,6 +26,11 @@ class NotFoundError(CommerceError):
         super().__init__(message, code=code, status_code=404, details=details)
 
 
+class ForbiddenError(CommerceError):
+    def __init__(self, message: str, *, code: str = "FORBIDDEN", details: Optional[Dict[str, Any]] = None) -> None:
+        super().__init__(message, code=code, status_code=403, details=details)
+
+
 class ConflictError(CommerceError):
     def __init__(self, message: str, *, code: str = "CONFLICT", details: Optional[Dict[str, Any]] = None) -> None:
         super().__init__(message, code=code, status_code=409, details=details)

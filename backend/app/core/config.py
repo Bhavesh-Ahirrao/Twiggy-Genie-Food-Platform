@@ -85,6 +85,11 @@ class Settings(BaseSettings):
     # Internal MCP endpoint used by Genie's real Streamable HTTP MCP client
     mcp_internal_url: str = "http://127.0.0.1:8000/mcp"
 
+    # Weather & smart recommendations (Open-Meteo requires no API key)
+    weather_provider: str = "open_meteo"  # open_meteo | disabled
+    weather_timeout_seconds: float = 3.0
+    weather_cache_ttl_seconds: int = 900
+
     @field_validator("database_url", mode="before")
     @classmethod
     def normalize_postgres_url(cls, value: str) -> str:

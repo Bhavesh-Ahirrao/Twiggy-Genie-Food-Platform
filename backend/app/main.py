@@ -8,7 +8,17 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api import auth, cart, eval as eval_router, genie, orders, profile, restaurants
+from app.api import (
+    auth,
+    cart,
+    eval as eval_router,
+    genie,
+    group_orders,
+    orders,
+    profile,
+    recommendations,
+    restaurants,
+)
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.mcp_server.server import build_mcp_server, create_authenticated_mcp_route
@@ -98,8 +108,10 @@ def create_app() -> FastAPI:
     app.include_router(profile.router)
     app.include_router(eval_router.router)
     app.include_router(restaurants.router)
+    app.include_router(recommendations.router)
     app.include_router(cart.router)
     app.include_router(orders.router)
+    app.include_router(group_orders.router)
     app.include_router(genie.router)
 
     # Mount Streamable HTTP MCP server at EXACTLY /mcp (no 307 redirect, no /mcp/mcp)

@@ -113,6 +113,109 @@ def _compute_cart_snapshot_hash(cart: Cart) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
+def create_confirmation_record(
+    db: Session,
+    *,
+    user_id: str,
+    snapshot_hash: str,
+    total_amount: int,
+    requires_high_value_confirm: bool,
+    cart_id: Optional[str] = None,
+    group_order_id: Optional[str] = None,
+) -> tuple[Confirmation, str, datetime]:
+    """Create and persist a one-time hashed Confirmation record for solo or group checkout."""
+    raw_token = generate_opaque_token("tg_cfm_")
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=CONFIRMATION_TTL_MINUTES)
+    confirmation = Confirmation(
+        user_id=user_id,
+        cart_id=cart_id,
+        group_order_id=group_order_id,
+        token_hash=hash_opaque_token(raw_token),
+        cart_snapshot_hash=snapshot_hash,
+        total_amount=total_amount,
+        requires_high_value_confirm=requires_high_value_confirm,
+        user_confirmed=False,
+        high_value_confirmed=False,
+        status="PENDING",
+        expires_at=expires_at,
+    )
+    db.add(confirmation)
+    db.commit()
+    db.refresh(confirmation)
+    return confirmation, raw_token, expires_at
+
+
+def verify_pending_confirmation(
+    db: Session,
+    *,
+    user_id: str,
+    confirmation_token: str,
+    group_order_id: Optional[str] = None,
+) -> Confirmation:
+    """Validate ownership, PENDING state, scope, and expiry of a Confirmation token."""
+    token_hash = hash_opaque_token(confirmation_token.strip())
+    stmt = select(Confirmation).where(
+        Confirmation.token_hash == token_hash,
+        Confirmation.user_id == user_id,
+    )
+    if group_order_id is not None:
+        stmt = stmt.where(Confirmation.group_order_id == group_order_id)
+    else:
+        stmt = stmt.where(Confirmation.group_order_id.is_(None))
+
+    confirmation = db.scalar(stmt)
+    if confirmation is None:
+        raise ConfirmationRequiredError(
+            "Invalid confirmation token. Call preview_order first to review the cart.",
+            code="INVALID_CONFIRMATION_TOKEN",
+        )
+
+    if confirmation.status != "PENDING":
+        raise ConfirmationRequiredError(
+            f"Confirmation token is no longer active (status={confirmation.status}).",
+            code="CONFIRMATION_ALREADY_USED",
+        )
+
+    if _ensure_utc(confirmation.expires_at) < datetime.now(timezone.utc):
+        confirmation.status = "EXPIRED"
+        db.add(confirmation)
+        db.commit()
+        raise ConfirmationRequiredError(
+            "Confirmation token has expired. Please preview the order again.",
+            code="CONFIRMATION_EXPIRED",
+        )
+    return confirmation
+
+
+def consume_confirmation_atomically(
+    db: Session,
+    *,
+    confirmation_id: str,
+    user_id: str,
+    high_value_confirmed: bool,
+) -> None:
+    """Atomically transition PENDING -> USED to prevent replay or concurrent duplicate orders."""
+    consume_result = db.execute(
+        update(Confirmation)
+        .where(
+            Confirmation.id == confirmation_id,
+            Confirmation.user_id == user_id,
+            Confirmation.status == "PENDING",
+        )
+        .values(
+            user_confirmed=True,
+            high_value_confirmed=high_value_confirmed,
+            status="USED",
+        )
+    )
+    if consume_result.rowcount != 1:
+        db.rollback()
+        raise ConfirmationRequiredError(
+            "Confirmation token has already been used.",
+            code="CONFIRMATION_ALREADY_USED",
+        )
+
+
 def serialize_order(order: Order) -> OrderView:
     items = [
         OrderItemView(
@@ -209,24 +312,14 @@ def preview_order(
     )
 
     snapshot_hash = _compute_cart_snapshot_hash(cart)
-    raw_token = generate_opaque_token("tg_cfm_")
-    expires_at = datetime.now(timezone.utc) + timedelta(minutes=CONFIRMATION_TTL_MINUTES)
-
-    confirmation = Confirmation(
+    confirmation, raw_token, expires_at = create_confirmation_record(
+        db,
         user_id=user_context.user_id,
         cart_id=cart.id,
-        token_hash=hash_opaque_token(raw_token),
-        cart_snapshot_hash=snapshot_hash,
+        snapshot_hash=snapshot_hash,
         total_amount=pricing.total,
         requires_high_value_confirm=requires_hv,
-        user_confirmed=False,
-        high_value_confirmed=False,
-        status="PENDING",
-        expires_at=expires_at,
     )
-    db.add(confirmation)
-    db.commit()
-    db.refresh(confirmation)
 
     address = (delivery_address or user_context.delivery_address or f"{user_context.city} City Center").strip()
 
@@ -294,33 +387,11 @@ def place_order(
         )
 
     # 3. Verify confirmation token belongs to authenticated user & is still valid
-    token_hash = hash_opaque_token(confirmation_token.strip())
-    confirmation = db.scalar(
-        select(Confirmation).where(
-            Confirmation.token_hash == token_hash,
-            Confirmation.user_id == user_context.user_id,
-        )
+    confirmation = verify_pending_confirmation(
+        db,
+        user_id=user_context.user_id,
+        confirmation_token=confirmation_token,
     )
-    if confirmation is None:
-        raise ConfirmationRequiredError(
-            "Invalid confirmation token. Call preview_order first to review the cart.",
-            code="INVALID_CONFIRMATION_TOKEN",
-        )
-
-    if confirmation.status != "PENDING":
-        raise ConfirmationRequiredError(
-            f"Confirmation token is no longer active (status={confirmation.status}).",
-            code="CONFIRMATION_ALREADY_USED",
-        )
-
-    if _ensure_utc(confirmation.expires_at) < datetime.now(timezone.utc):
-        confirmation.status = "EXPIRED"
-        db.add(confirmation)
-        db.commit()
-        raise ConfirmationRequiredError(
-            "Confirmation token has expired. Please preview the order again.",
-            code="CONFIRMATION_EXPIRED",
-        )
 
     # 4. Load cart & verify snapshot hasn't drifted since preview
     cart = get_or_create_cart(db, user_context.user_id)
@@ -376,25 +447,12 @@ def place_order(
 
     # 6. Atomic confirmation consumption (prevents replay/concurrent duplicate orders)
     hv_flag = bool(safety.requires_high_value_confirm and high_value_confirmed)
-    consume_result = db.execute(
-        update(Confirmation)
-        .where(
-            Confirmation.id == confirmation.id,
-            Confirmation.user_id == user_context.user_id,
-            Confirmation.status == "PENDING",
-        )
-        .values(
-            user_confirmed=True,
-            high_value_confirmed=hv_flag,
-            status="USED",
-        )
+    consume_confirmation_atomically(
+        db,
+        confirmation_id=confirmation.id,
+        user_id=user_context.user_id,
+        high_value_confirmed=hv_flag,
     )
-    if consume_result.rowcount != 1:
-        db.rollback()
-        raise ConfirmationRequiredError(
-            "Confirmation token has already been used.",
-            code="CONFIRMATION_ALREADY_USED",
-        )
 
     order = Order(
         user_id=user_context.user_id,

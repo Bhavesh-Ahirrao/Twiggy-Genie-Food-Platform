@@ -30,65 +30,115 @@ from app.agent.sanitizer import redact_sensitive_value
 from app.agent.tool_client import open_mcp_tool_session
 from app.core.config import get_settings
 from app.services.auth_service import UserContext
+from app.services.weather_service import classify_time_of_day, fetch_weather_sync
 
 logger = logging.getLogger(__name__)
 
-# Strict explicit approval & decline matchers (English + Hinglish)
+_DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
+
+# Strict explicit approval, decline & modification matchers (English + Hinglish + Hindi)
 _DECLINE_PATTERN = re.compile(
-    r"\b(no|nope|don'?t|do not|cancel|stop|wait|hold on|never mind|nahi|nah|mat\s+karo|rehne\s+do|ruk)\b",
+    r"(?:\b("
+    r"no|nope|don'?t|do\s+not|cancel|stop|wait|hold\s+on|never\s*mind|"
+    r"nahi|nahin|nah|abhi\s+nahi|nahi\s+chahiye|mat\s+karo?|rehne\s+do|rehne\s+de|band\s+karo?|ruko|ruk"
+    r")\b|(?:नहीं|नही|मत\s*करो?|रहने\s*दो|रहने\s*दे|रुको|रुक|बंद\s*करो?|कैंसल|रद्द|अभी\s*नहीं))",
     re.IGNORECASE,
 )
+
+# Modification verbs prevent e.g. "2 dosa add kar do" or "haan, change karo" from acting as order approval
+_MODIFICATION_INTENT_PATTERN = re.compile(
+    r"(?:\b("
+    r"add|remove|delete|swap|replace|change|modify|update|instead|edit|"
+    r"less\s+spicy|more\s+spicy|make\s+it|switch|"
+    r"hatao?|hatado|badlo|badal|jodo|daalo|dalo|kam\s+kar|zyada\s+kar|ek\s+aur|"
+    r"dusra|doosra|alag|pehle\s+dikhao|cart\s+dikhao|preview\s+dikhao"
+    r")\b|(?:जोड़ो|हटाओ|हटा|बदलो|बदल|डालो|कम\s*कर|ज्यादा\s*कर|ज़्यादा\s*कर|दूसरा|एक\s*और))",
+    re.IGNORECASE,
+)
+
 _EXPLICIT_APPROVAL_PATTERN = re.compile(
-    r"\b("
+    r"(?:\b("
     r"yes|yep|yeah|confirm(?:ed)?|approve(?:d)?|proceed|go\s+ahead|"
     r"place\s+(?:the\s+|my\s+)?order|order\s+now|buy\s+now|"
-    r"haan|ha+|ji|bilkul|pakka|confirm\s+karo|order\s+kar\s+do|kar\s+do"
-    r")\b",
+    r"haan|ha+n|ji\s+haan|bilkul|pakka|"
+    r"order\s+confirm(?:\s+karo?)?|confirm\s+kar(?:o|\s+do|\s+dijiye)?|"
+    r"order\s+(?:place\s+)?kar(?:\s*do|\s*dijiye|o)|"
+    r"place\s+kar(?:o|\s+do|\s+dijiye)|"
+    r"bhej\s+(?:do|dijiye)|chalo\s+order\s+karo?"
+    r")\b|(?:हाँ|हां|बिल्कुल|पक्का|जी\s*हाँ|ऑर्डर\s*कर\s*दो|ऑर्डर\s*करो|ऑर्डर\s*कन्फर्म\s*करो?|ऑर्डर\s*प्लेस\s*करो?|कन्फर्म\s*करो?|कन्फर्म\s*कर\s*दो|भेज\s*दो))",
     re.IGNORECASE,
 )
+
 _HIGH_VALUE_APPROVAL_PATTERN = re.compile(
-    r"\b("
-    r"confirm|approve|yes\s*,?\s*i\s+approve|proceed|place\s+(?:the\s+|my\s+)?order|"
+    r"(?:\b("
+    r"confirm(?:ed)?|approve(?:d)?|yes\s*,?\s*i\s+approve|proceed|place\s+(?:the\s+|my\s+)?order|"
     r"high\s*value|extra|above\s*2000|over\s*2000|₹?\s*[2-9],?\d{3}|"
-    r"haan|pakka|confirm\s+karo|order\s+kar\s+do"
-    r")\b",
+    r"haan|ha+n|pakka|bilkul|"
+    r"confirm\s+kar(?:o|\s+do|\s+dijiye)?|order\s+(?:place\s+)?kar(?:\s*do|\s*dijiye|o)"
+    r")\b|(?:हाँ|हां|पक्का|बिल्कुल|कन्फर्म\s*करो?|कन्फर्म\s*कर\s*दो|ऑर्डर\s*कर\s*दो|ऑर्डर\s*प्लेस\s*करो?|मंजूर))",
+    re.IGNORECASE,
+)
+
+# English prefix: "under 300", "within ₹350", "budget 400", "up to Rs 250"
+_EXPLICIT_MAX_TOTAL_PREFIX_PATTERN = re.compile(
+    r"\b(?:under|below|within|max(?:imum)?|budget|less\s+than|at\s+most|upto|up\s+to)\s+(?:₹|rs\.?\s*|inr\s*|rupaye\s*|rupees\s*|रुपये\s*|रुपए\s*)?(\d{2,5})(?!\s*(?:min|mins|minute|minutes|मिनट|km|किमी|hr|hrs|hour|hours|घंटे|घंटा))\b",
+    re.IGNORECASE,
+)
+# Hinglish & Hindi postfix: "300 ke andar", "₹350 tak", "400 se kam", "300 rupaye ke neeche", "300 के अंदर"
+_EXPLICIT_MAX_TOTAL_POSTFIX_PATTERN = re.compile(
+    r"(?:₹|rs\.?\s*|inr\s*)?(\d{2,5})(?!\s*(?:min|mins|minute|minutes|मिनट|km|किमी|hr|hrs|hour|hours|घंटे|घंटा|log|logo|people|plate|plates|piece|pieces|items?))\s*(?:₹|rs\.?|inr|rupaye|rupees|रुपये|रुपए|रु\.?)?\s*(?:ke\s+(?:andar|ander|neeche|niche|under|bhitar|bheetar|max)|se\s+kam|tak|mein\s+hi|के\s+(?:अंदर|नीचे|भीतर)|से\s+कम|तक)\b",
+    re.IGNORECASE,
+)
+# Separate Devanagari budget prefix (e.g. "बजट 300", "अधिकतम 500")
+_EXPLICIT_MAX_TOTAL_HINDI_PREFIX_PATTERN = re.compile(
+    r"(?:बजट|अधिकतम|मैक्स)\s*(?:₹|rs\.?\s*|रुपये\s*|रुपए\s*)?(\d{2,5})(?!\s*(?:मिनट|किमी|घंटे))",
     re.IGNORECASE,
 )
 
 
-_EXPLICIT_MAX_TOTAL_PATTERN = re.compile(
-    r"\b(?:under|below|within|max(?:imum)?|less\s+than|at\s+most|upto|up\s+to)\s+(?:₹|rs\.?\s*|inr\s*)?(\d{2,5})(?!\s*(?:min|mins|minute|minutes|km|hr|hrs|hour|hours))\b",
-    re.IGNORECASE,
-)
+def _normalize_digits(text: str) -> str:
+    """Convert Devanagari digits (०-९) to ASCII digits for consistent parsing."""
+    return (text or "").translate(_DEVANAGARI_DIGITS)
 
 
 def extract_explicit_max_total(text: str) -> Optional[int]:
-    """Extract an explicit INR total cap (e.g. 'under 300', 'within ₹350') if stated."""
-    match = _EXPLICIT_MAX_TOTAL_PATTERN.search(text or "")
-    if not match:
-        return None
-    val = int(match.group(1))
-    return val if val >= 50 else None
+    """Extract an explicit INR total cap in English, Hinglish, or Hindi."""
+    normalized = _normalize_digits(text)
+    for pattern in (
+        _EXPLICIT_MAX_TOTAL_PREFIX_PATTERN,
+        _EXPLICIT_MAX_TOTAL_POSTFIX_PATTERN,
+        _EXPLICIT_MAX_TOTAL_HINDI_PREFIX_PATTERN,
+    ):
+        match = pattern.search(normalized)
+        if match:
+            val = int(match.group(1))
+            return val if val >= 50 else None
+    return None
 
 
 def is_explicit_decline(text: str) -> bool:
     return bool(_DECLINE_PATTERN.search(text or ""))
 
 
+def is_modification_intent(text: str) -> bool:
+    return bool(_MODIFICATION_INTENT_PATTERN.search(text or ""))
+
+
 def is_explicit_order_approval(text: str) -> bool:
-    """Return True only when user unambiguously approves ordering (not casual 'okay')."""
-    if not text or is_explicit_decline(text):
+    """Return True only when user unambiguously approves ordering (not casual 'okay' or cart edits)."""
+    if not text or is_explicit_decline(text) or is_modification_intent(text):
         return False
     return bool(_EXPLICIT_APPROVAL_PATTERN.search(text))
 
 
 def is_explicit_high_value_approval(text: str, pending_total: Optional[int] = None) -> bool:
     """Verify explicit secondary approval for orders > ₹2,000."""
-    if not text or is_explicit_decline(text):
+    if not text or is_explicit_decline(text) or is_modification_intent(text):
         return False
-    if pending_total and str(pending_total) in text.replace(",", ""):
+    normalized = _normalize_digits(text).replace(",", "")
+    if pending_total and str(pending_total) in normalized:
         return True
-    return bool(_HIGH_VALUE_APPROVAL_PATTERN.search(text))
+    return bool(_HIGH_VALUE_APPROVAL_PATTERN.search(normalized))
 
 
 def estimate_cost_usd(usage: TokenUsage) -> float:
@@ -193,10 +243,25 @@ class GenieAgent:
             state = update_conversation_state(db, conv, {"pending_confirmation": None})
             pending_before = None
 
+        time_ctx = classify_time_of_day()
+        weather_ctx = fetch_weather_sync(
+            city=user_context.city,
+            lat=user_context.lat,
+            lng=user_context.lng,
+        )
+        environment_context = {
+            "meal_slot": time_ctx.meal_slot,
+            "label": time_ctx.label,
+            "local_time_ist": time_ctx.local_time_ist,
+            "weather_condition": weather_ctx.condition,
+            "temp_c": weather_ctx.temp_c,
+            "weather_available": weather_ctx.available,
+        }
         system_prompt = build_genie_system_prompt(
             user_context,
             conversation_state=state,
             preference_memory=prefs,
+            environment_context=environment_context,
         )
         llm_messages = _build_llm_history(prior_messages, user_text)
         provider = self._get_provider()

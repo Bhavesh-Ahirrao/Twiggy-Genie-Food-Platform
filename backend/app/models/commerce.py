@@ -180,11 +180,17 @@ class Confirmation(TimestampMixin, Base):
         index=True,
         nullable=False,
     )
-    cart_id: Mapped[str] = mapped_column(
+    cart_id: Mapped[Optional[str]] = mapped_column(
         String(36),
         ForeignKey("carts.id", ondelete="CASCADE"),
         index=True,
-        nullable=False,
+        nullable=True,
+    )
+    group_order_id: Mapped[Optional[str]] = mapped_column(
+        String(36),
+        ForeignKey("group_orders.id", ondelete="CASCADE"),
+        index=True,
+        nullable=True,
     )
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
     cart_snapshot_hash: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -196,4 +202,4 @@ class Confirmation(TimestampMixin, Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
     user: Mapped["User"] = relationship(back_populates="confirmations")
-    cart: Mapped["Cart"] = relationship()
+    cart: Mapped[Optional["Cart"]] = relationship()

@@ -6,6 +6,7 @@ import { useApp } from "@/context/AppContext";
 import { ApiError, api } from "@/lib/api";
 import { SUPPORTED_CITIES, SUPPORTED_CUISINES } from "@/lib/format";
 import type { RestaurantItem } from "@/lib/types";
+import { RecommendationsStrip } from "@/components/RecommendationsStrip";
 import { RestaurantCard } from "@/components/RestaurantCard";
 import { StatusAlert } from "@/components/StatusAlert";
 
@@ -98,6 +99,10 @@ export default function RestaurantsPage() {
         <p className="text-sm font-medium text-slate-500">
           {loading ? "Searching..." : `${total} restaurant${total === 1 ? "" : "s"} found`}
         </p>
+      </div>
+
+      <div className="mt-6">
+        <RecommendationsStrip city={city || undefined} limit={3} title="Smart Picks for Now" />
       </div>
 
       {/* Filters bar */}

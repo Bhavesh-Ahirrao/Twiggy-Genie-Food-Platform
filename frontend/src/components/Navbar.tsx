@@ -11,6 +11,7 @@ import {
   Sparkles,
   Store,
   User as UserIcon,
+  Users,
   X,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
@@ -26,6 +27,7 @@ export function Navbar() {
 
   const navLinks = [
     { href: "/restaurants", label: "Restaurants", icon: Store },
+    { href: "/groups", label: "Groups", icon: Users },
     { href: "/genie", label: "Genie AI", icon: Sparkles },
     { href: "/orders", label: "Orders", icon: Package },
     { href: "/profile", label: "Profile", icon: UserIcon },

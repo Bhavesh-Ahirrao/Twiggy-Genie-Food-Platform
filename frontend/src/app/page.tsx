@@ -16,6 +16,7 @@ import { useApp } from "@/context/AppContext";
 import { api } from "@/lib/api";
 import { formatINR } from "@/lib/format";
 import type { MenuDish, RestaurantItem } from "@/lib/types";
+import { RecommendationsStrip } from "@/components/RecommendationsStrip";
 import { RestaurantCard } from "@/components/RestaurantCard";
 import { StatusAlert } from "@/components/StatusAlert";
 
@@ -186,6 +187,11 @@ export default function LandingPage() {
             </div>
           ))}
         </div>
+      </section>
+
+      {/* Smart Time & Weather Recommendations */}
+      <section className="mx-auto max-w-7xl px-4 pb-12 sm:px-6 lg:px-8">
+        <RecommendationsStrip limit={6} title="Recommended for Right Now" />
       </section>
 
       {/* Featured Restaurants (Real backend data) */}

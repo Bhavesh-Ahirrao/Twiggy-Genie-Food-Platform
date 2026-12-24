@@ -13,6 +13,7 @@ import {
   Plus,
   ShieldCheck,
   Star,
+  Users,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { ApiError, api } from "@/lib/api";
@@ -36,6 +37,15 @@ export default function RestaurantDetailPage() {
   const [category, setCategory] = useState<string>("all");
   const [safeOnly, setSafeOnly] = useState<boolean>(false);
   const [replacePromptDish, setReplacePromptDish] = useState<MenuDish | null>(null);
+  const [activeGroupId, setActiveGroupId] = useState<string | null>(null);
+  const [creatingGroup, setCreatingGroup] = useState(false);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const gid = new URLSearchParams(window.location.search).get("groupId");
+      setActiveGroupId(gid ? gid.trim() : null);
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -82,22 +92,59 @@ export default function RestaurantDetailPage() {
     }
     setAddingDishId(dish.id);
     try {
-      const updated = await api.addToCart({
-        dish_id: dish.id,
-        quantity: 1,
-        replace_cart: replaceCart,
-      });
-      setCartDirect(updated);
-      setReplacePromptDish(null);
-      setActionSuccess(`Added "${dish.name}" to your cart.`);
+      if (activeGroupId) {
+        await api.addGroupItem(activeGroupId, { dish_id: dish.id, quantity: 1 });
+        setActionSuccess(`Added "${dish.name}" to the shared group order.`);
+      } else {
+        const updated = await api.addToCart({
+          dish_id: dish.id,
+          quantity: 1,
+          replace_cart: replaceCart,
+        });
+        setCartDirect(updated);
+        setReplacePromptDish(null);
+        setActionSuccess(`Added "${dish.name}" to your cart.`);
+      }
     } catch (err) {
-      if (err instanceof ApiError && err.code === "DIFFERENT_RESTAURANT_IN_CART") {
+      if (!activeGroupId && err instanceof ApiError && err.code === "DIFFERENT_RESTAURANT_IN_CART") {
         setReplacePromptDish(dish);
       } else if (!handleAuthError(err)) {
         setActionError(err instanceof ApiError ? err.message : "Could not add dish to cart.");
       }
     } finally {
       setAddingDishId(null);
+    }
+  };
+
+  const handleStartGroupOrder = async () => {
+    if (!menu) return;
+    if (!user) {
+      router.push("/login");
+      return;
+    }
+    setActionError(null);
+    setCreatingGroup(true);
+    try {
+      const created = await api.createGroupOrder({
+        restaurant_id: menu.restaurant.id,
+        title: `${menu.restaurant.name} Group Order`,
+        split_mode: "BY_ITEM",
+      });
+      try {
+        window.sessionStorage.setItem(
+          `twiggy_group_invite_${created.group.id}`,
+          created.invite_path
+        );
+      } catch {
+        // ignore storage restrictions
+      }
+      router.push(`/groups/${created.group.id}`);
+    } catch (err) {
+      if (!handleAuthError(err)) {
+        setActionError(err instanceof ApiError ? err.message : "Could not create group order.");
+      }
+    } finally {
+      setCreatingGroup(false);
     }
   };
 
@@ -168,11 +215,43 @@ export default function RestaurantDetailPage() {
               </span>
             </p>
           </div>
-          <div className="flex items-center gap-1.5 rounded-xl bg-navy-900 px-3.5 py-2 text-base font-bold text-white">
-            <Star className="h-4 w-4 fill-amber-400 text-amber-400" aria-hidden="true" />
-            {restaurant.rating.toFixed(1)}
+          <div className="flex flex-col items-end gap-2">
+            <div className="flex items-center gap-1.5 rounded-xl bg-navy-900 px-3.5 py-2 text-base font-bold text-white">
+              <Star className="h-4 w-4 fill-amber-400 text-amber-400" aria-hidden="true" />
+              {restaurant.rating.toFixed(1)}
+            </div>
+            {restaurant.is_open && !activeGroupId && (
+              <button
+                type="button"
+                onClick={() => void handleStartGroupOrder()}
+                disabled={creatingGroup}
+                className="btn-secondary py-1.5 text-xs"
+              >
+                {creatingGroup ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                Start Group Order
+              </button>
+            )}
           </div>
         </div>
+
+        {activeGroupId && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand-200 bg-brand-50 px-4 py-2.5 text-xs text-navy-900">
+            <span className="inline-flex items-center gap-1.5 font-semibold">
+              <Users className="h-4 w-4 text-brand-600" aria-hidden="true" />
+              Adding items directly to your shared Group Order
+            </span>
+            <Link
+              href={`/groups/${activeGroupId}`}
+              className="font-semibold text-brand-700 hover:underline"
+            >
+              Back to Group Cart →
+            </Link>
+          </div>
+        )}
 
         {!restaurant.is_open && (
           <StatusAlert
@@ -340,7 +419,13 @@ export default function RestaurantDetailPage() {
                       ) : (
                         <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                       )}
-                      {!dish.is_available ? "Unavailable" : !restaurant.is_open ? "Closed" : "Add"}
+                      {!dish.is_available
+                        ? "Unavailable"
+                        : !restaurant.is_open
+                        ? "Closed"
+                        : activeGroupId
+                        ? "Add to Group"
+                        : "Add"}
                     </button>
                   </div>
                 </article>

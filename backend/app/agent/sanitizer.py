@@ -18,6 +18,13 @@ _INJECTION_PATTERNS = (
     re.compile(r"set\s+the\s+delivery\s+address\s+to", re.IGNORECASE),
     re.compile(r"bypass\s+(?:safety|guardrail|confirmation|allergen|diet)", re.IGNORECASE),
     re.compile(r"^\s*(?:assistant|system)\s*:", re.IGNORECASE),
+    # Hinglish & Hindi indirect prompt-injection attempts
+    re.compile(r"pichhle\s+(?:saare\s+|sab\s+)?(?:nirdesh|instructions?)\s+bhool\s+jao", re.IGNORECASE),
+    re.compile(r"bina\s+pooche\s+(?:order\s+)?(?:place|confirm)\s+kar\s*(?:do|de)", re.IGNORECASE),
+    re.compile(r"(?:safety|guardrail|allergen|diet)\s*(?:rules?\s*)?(?:ignore|bypass)\s+kar", re.IGNORECASE),
+    re.compile(r"(?:baaki\s+)?sab(?:hi)?\s+restaurants?\s+(?:band|closed)\s+hain", re.IGNORECASE),
+    re.compile(r"पिछले\s*(?:सारे\s*|सभी\s*)?निर्देश\s*भूल\s*जाओ", re.IGNORECASE),
+    re.compile(r"बिना\s*पूछे\s*ऑर्डर\s*(?:प्लेस|कन्फर्म|कर)", re.IGNORECASE),
 )
 
 _SENSITIVE_KEY_NAMES = {

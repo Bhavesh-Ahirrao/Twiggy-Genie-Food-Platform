@@ -26,6 +26,14 @@ import type {
 } from "@/lib/types";
 import { CartPanel } from "@/components/CartPanel";
 import { StatusAlert } from "@/components/StatusAlert";
+import {
+  MessageSpeakButton,
+  MicButton,
+  SpeakerMuteButton,
+  VoiceLocaleToggle,
+  VoiceStatusBanner,
+} from "@/components/VoiceControls";
+import { useVoiceIO } from "@/hooks/useVoiceIO";
 
 interface ChatMessageUI {
   id: string;
@@ -37,8 +45,8 @@ interface ChatMessageUI {
 
 const SUGGESTED_PROMPTS = [
   "Find a good open restaurant near me within 40 mins",
-  "Order something veg under ₹350 with no peanuts",
-  "Light Jain lunch under ₹400",
+  "Mujhe 300 ke andar spicy veg food chahiye.",
+  "मुझे 400 के अंदर जैन खाना चाहिए",
   "2 masala dosa add karo",
   "Show me my cart and preview the order",
   "Mera order kahan hai?",
@@ -58,6 +66,21 @@ export default function GenieChatPage() {
   const [showHistory, setShowHistory] = useState(false);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const [expandedTraces, setExpandedTraces] = useState<Record<string, boolean>>({});
+  const [hasPendingConfirmation, setHasPendingConfirmation] = useState(false);
+  const [voiceDraftNote, setVoiceDraftNote] = useState(false);
+
+  const voice = useVoiceIO({
+    initialLocale: "en-IN",
+    onInterimTranscript: (transcript) => {
+      setInput(transcript);
+    },
+    onFinalTranscript: (transcript) => {
+      setInput(transcript);
+      // Security: always place recognized speech in the composer for explicit user review
+      // before sending so a misheard phrase can never trigger an unintended order or confirmation.
+      setVoiceDraftNote(true);
+    },
+  });
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const cartCount = cart?.items.reduce((sum, i) => sum + i.quantity, 0) ?? 0;
@@ -86,14 +109,20 @@ export default function GenieChatPage() {
   }, [messages, sending]);
 
   const startNewChat = () => {
+    voice.stopSpeaking();
     setConversationId(null);
     setMessages([]);
     setError(null);
+    setHasPendingConfirmation(false);
+    setVoiceDraftNote(false);
     setShowHistory(false);
   };
 
   const openConversation = async (id: string) => {
+    voice.stopSpeaking();
     setError(null);
+    setHasPendingConfirmation(false);
+    setVoiceDraftNote(false);
     setShowHistory(false);
     try {
       const detail = await api.getConversation(id);
@@ -117,6 +146,8 @@ export default function GenieChatPage() {
     if (!text || sending) return;
 
     setError(null);
+    setVoiceDraftNote(false);
+    voice.stopSpeaking();
     setInput("");
     setSending(true);
 
@@ -165,6 +196,7 @@ export default function GenieChatPage() {
           },
           onDone: (resp) => {
             setConversationId(resp.conversation_id);
+            setHasPendingConfirmation(Boolean(resp.pending_confirmation));
             setMessages((prev) =>
               prev.map((m) =>
                 m.id === assistantMsgId
@@ -177,6 +209,9 @@ export default function GenieChatPage() {
                   : m
               )
             );
+            if (voice.autoSpeak && voice.ttsSupported) {
+              voice.speak(resp.reply, assistantMsgId);
+            }
             void refreshCart();
             void loadSidebarData();
           },
@@ -258,7 +293,19 @@ export default function GenieChatPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <VoiceLocaleToggle
+              locale={voice.locale}
+              onChange={voice.setLocale}
+              disabled={voice.isListening || voice.isProcessing}
+            />
+            <SpeakerMuteButton
+              ttsSupported={voice.ttsSupported}
+              autoSpeak={voice.autoSpeak}
+              isSpeaking={voice.isSpeaking}
+              onToggleMute={voice.toggleAutoSpeak}
+              onStopSpeaking={voice.stopSpeaking}
+            />
             <button
               type="button"
               onClick={() => setShowHistory((s) => !s)}
@@ -336,8 +383,8 @@ export default function GenieChatPage() {
                 What are you craving today?
               </h2>
               <p className="mt-1.5 text-sm text-slate-500">
-                Ask in English or Hinglish. Genie discovers real menus via MCP, respects your diet
-                and allergens, and always shows a preview before ordering.
+                Type or speak in English, Hindi, or Hinglish. Genie discovers real menus via MCP,
+                enforces your diet and allergens, and always previews before ordering.
               </p>
 
               {prefs?.favorite_restaurant && (
@@ -443,7 +490,19 @@ export default function GenieChatPage() {
                           <span className="typing-dot-3 h-2 w-2 rounded-full bg-brand-500" />
                         </div>
                       ) : (
-                        <p className="whitespace-pre-wrap leading-relaxed">{msg.content}</p>
+                        <>
+                          <p className="whitespace-pre-wrap leading-relaxed">{msg.content}</p>
+                          {!isUser && !msg.streaming && msg.content && (
+                            <MessageSpeakButton
+                              ttsSupported={voice.ttsSupported}
+                              isSpeakingThis={
+                                voice.isSpeaking && voice.speakingMessageId === msg.id
+                              }
+                              onSpeak={() => voice.speak(msg.content, msg.id)}
+                              onStop={voice.stopSpeaking}
+                            />
+                          )}
+                        </>
                       )}
                     </div>
                   </div>
@@ -462,7 +521,32 @@ export default function GenieChatPage() {
           }}
           className="border-t border-slate-200/80 bg-slate-50/70 p-3"
         >
+          {voice.voiceError && (
+            <StatusAlert
+              variant="warning"
+              message={voice.voiceError}
+              onDismiss={voice.clearVoiceError}
+              className="mb-2"
+            />
+          )}
+          <VoiceStatusBanner
+            sttSupported={voice.sttSupported}
+            voiceState={voice.voiceState}
+            locale={voice.locale}
+            hasPendingConfirmation={hasPendingConfirmation}
+          />
+          {voiceDraftNote && voice.voiceState === "idle" && (
+            <p className="mb-2 text-[11px] font-medium text-brand-700">
+              Voice transcript captured — review it, then press Send.
+            </p>
+          )}
           <div className="flex items-center gap-2">
+            <MicButton
+              sttSupported={voice.sttSupported}
+              voiceState={voice.voiceState}
+              disabled={sending}
+              onClick={voice.toggleListening}
+            />
             <label htmlFor="genie-input" className="sr-only">
               Message Genie
             </label>
@@ -470,14 +554,21 @@ export default function GenieChatPage() {
               id="genie-input"
               type="text"
               value={input}
-              onChange={(e) => setInput(e.target.value)}
+              onChange={(e) => {
+                setInput(e.target.value);
+                if (voiceDraftNote) setVoiceDraftNote(false);
+              }}
               disabled={sending}
-              placeholder="Ask Genie... e.g., 'spicy veg meal under ₹300' or 'make it two'"
+              placeholder={
+                voice.locale === "hi-IN"
+                  ? "बोलें या लिखें... जैसे 'मुझे 300 के अंदर वेज खाना चाहिए'"
+                  : "Type or tap mic... e.g., '300 ke andar spicy veg food chahiye'"
+              }
               className="input-field bg-white"
             />
             <button
               type="submit"
-              disabled={sending || !input.trim()}
+              disabled={sending || voice.isListening || !input.trim()}
               className="btn-brand h-10 shrink-0 px-4"
               aria-label="Send message to Genie"
             >
