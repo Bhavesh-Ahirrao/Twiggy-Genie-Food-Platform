@@ -180,7 +180,7 @@ Implemented with the official Python MCP SDK (`mcp` 1.30.0, `FastMCP`, `stateles
 
 ### Connection Details
 - **MCP URL (Local)**: `http://localhost:8000/mcp`
-- **MCP URL (Render)**: `https://<your-render-service>.onrender.com/mcp`
+- **MCP URL (Render)**: `https://twiggy-genie-api-dapm.onrender.com/mcp`
 - **Transport**: Streamable HTTP
 - **Authentication**: `Authorization: Bearer <token>` on every request (missing/invalid/revoked tokens return `401 Unauthorized` with `WWW-Authenticate: Bearer`)
 - **Tool Count**: Exactly **8** typed tools (none accept `user_id`):
@@ -315,7 +315,7 @@ Generated reports:
 - Official dataset `dishes.json` does not include `description` or `ingredients` columns, so allergen verification relies on structured `allergens` + conservative dish-name keyword checks.
 - Live Neon PostgreSQL migration & dataset seeding verified against project `lingering-tooth-38326786` (`production` branch, Alembic head `a7c4d9e2f1b0` including Group Orders).
 - **Live Render Backend**: `https://twiggy-genie-api-dapm.onrender.com` (REST API `/api/*`, `/health`, and Streamable HTTP `/mcp`).
-- **Frontend**: Deployed on **Vercel** (`Root Directory: frontend`, `NEXT_PUBLIC_API_BASE_URL=https://twiggy-genie-api-dapm.onrender.com`).
+- **Live Frontend (Vercel)**: https://twiggy-genie-food-platform.vercel.app (`Root Directory: frontend`, `NEXT_PUBLIC_API_BASE_URL=https://twiggy-genie-api-dapm.onrender.com`).
 
 ---
 
@@ -368,9 +368,9 @@ Generated reports:
   - `MCP_TOKEN_PEPPER` *(separate strong random >= 32 chars)*
   - `GEMINI_API_KEY` *(rotated key from Google AI Studio)*
   - `GEMINI_MODEL=gemini-3.5-flash-lite`
-  - `CORS_ORIGINS=https://<your-vercel-app>.vercel.app` *(no `*` in production)*
-  - `MCP_INTERNAL_URL=https://<your-render-service>.onrender.com/mcp`
-  - `MCP_ALLOWED_HOSTS=<your-render-service>.onrender.com,localhost,127.0.0.1`
+  - `CORS_ORIGINS=https://twiggy-genie-food-platform.vercel.app` *(no `*` in production)*
+  - `MCP_INTERNAL_URL=https://twiggy-genie-api-dapm.onrender.com/mcp`
+  - `MCP_ALLOWED_HOSTS=twiggy-genie-api-dapm.onrender.com,localhost,127.0.0.1`
 
 ### 3. Vercel Deployment Settings (`frontend/vercel.json`)
 - **Framework Preset**: Next.js
@@ -378,13 +378,13 @@ Generated reports:
 - **Install Command**: `npm ci`
 - **Build Command**: `npm run build`
 - **Environment Variable**:
-  - `NEXT_PUBLIC_API_BASE_URL=https://<your-render-service>.onrender.com`
+  - `NEXT_PUBLIC_API_BASE_URL=https://twiggy-genie-api-dapm.onrender.com`
   - *(Do NOT expose `GEMINI_API_KEY`, `JWT_SECRET_KEY`, `MCP_TOKEN_PEPPER`, or `DATABASE_URL` as `NEXT_PUBLIC_*` variables.)*
 
 ### 4. Post-Deployment Production Smoke Test (Zero Paid LLM Calls)
 ```powershell
 cd backend
-.\.venv\Scripts\python.exe -m app.evals.prod_smoke_test --base-url https://<your-render-service>.onrender.com
+.\.venv\Scripts\python.exe -m app.evals.prod_smoke_test --base-url https://twiggy-genie-api-dapm.onrender.com
 ```
 Verifies `/health`, unauthenticated `/mcp` returning `401`, `POST /api/eval/token`, MCP `initialize` + exact 8-tool discovery, `search_restaurants`, `get_menu(R001)`, `add_to_cart`, `view_cart` (matched against REST `GET /api/cart`), `preview_order`, `place_order`, confirmation replay protection, `track_order`, and `cancel_order` (matched against REST `GET /api/orders/{id}`).
 
@@ -393,5 +393,5 @@ Verifies `/health`, unauthenticated `/mcp` returning `401`, `POST /api/eval/toke
 npx @modelcontextprotocol/inspector
 ```
 - **Transport**: `Streamable HTTP`
-- **URL**: `https://<your-render-service>.onrender.com/mcp`
+- **URL**: `https://twiggy-genie-api-dapm.onrender.com/mcp`
 - **Header**: `Authorization: Bearer <token from POST /api/eval/token>`
