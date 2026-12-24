@@ -77,6 +77,16 @@ def _load_group_full(
     *,
     for_update: bool = False,
 ) -> Optional[GroupOrder]:
+    clean_id = group_id.strip()
+    if for_update and db.bind is not None and db.bind.dialect.name != "sqlite":
+        # Lock only the base group_orders row (PostgreSQL forbids FOR UPDATE on nullable outer joins)
+        locked_id = db.scalar(
+            select(GroupOrder.id)
+            .where(GroupOrder.id == clean_id)
+            .with_for_update()
+        )
+        if locked_id is None:
+            return None
     stmt = (
         select(GroupOrder)
         .options(
@@ -84,10 +94,8 @@ def _load_group_full(
             joinedload(GroupOrder.members),
             joinedload(GroupOrder.items).joinedload(GroupOrderItem.dish),
         )
-        .where(GroupOrder.id == group_id.strip())
+        .where(GroupOrder.id == clean_id)
     )
-    if for_update and db.bind is not None and db.bind.dialect.name != "sqlite":
-        stmt = stmt.with_for_update()
     return db.scalar(stmt)
 
 
