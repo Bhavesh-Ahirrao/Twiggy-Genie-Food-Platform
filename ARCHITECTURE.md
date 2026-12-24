@@ -341,6 +341,20 @@ All parameters are deterministic, configurable via `.env`, and unit-tested.
 
 | Component | Platform | Notes |
 | --- | --- | --- |
-| **Frontend** | Vercel | Builds `frontend/` (Next.js App Router). Configured with `NEXT_PUBLIC_API_BASE_URL` and `NEXT_PUBLIC_MCP_URL`. |
-| **Backend + MCP Server** | Render (Web Service) | Single ASGI process running `uvicorn app.main:app --host 0.0.0.0 --port $PORT`. Serves `/api/v1/*`, `/health`, and **exact `/mcp`**. |
+| **Frontend** | Vercel | Builds `frontend/` (Next.js App Router). Configured with `NEXT_PUBLIC_API_BASE_URL` only (no private keys or `NEXT_PUBLIC_MCP_URL` exposed to the browser). |
+| **Backend + MCP Server** | Render (Web Service) | Single ASGI process running `uvicorn app.main:app --host 0.0.0.0 --port $PORT`. Serves `/api/*`, `/health`, and **exact `/mcp`**. |
 | **Database** | Neon PostgreSQL | Serverless PostgreSQL with SSL (`sslmode=require`), pooled connection string, Alembic migrations run on deploy. |
+
+---
+
+## 10. Key Architectural Trade-offs
+
+| Decision | Chosen Approach | Trade-off / Rationale |
+| --- | --- | --- |
+| **Backend + MCP hosting** | Single FastAPI ASGI process mounting Streamable HTTP `/mcp` directly | Eliminates cross-service latency and duplicate business logic; both REST and MCP share the same SQLAlchemy services and `safety.py`. Scales simply for MVP, though heavy MCP traffic would later benefit from separating services. |
+| **Exact 8 MCP tools** | Bonus features (Group Orders, Recommendations, Live SSE) live on `/api/*` | Strictly honors the challenge contract (`EXPECTED_TOOLS` = 8 tools) while keeping external MCP clients compatible and predictable. |
+| **Stateless Streamable HTTP MCP** | `stateless_http=True` with per-request Bearer auth via `ContextVar` | Works reliably behind Render proxies and horizontal restarts with zero sticky-session state, at the cost of re-establishing context per HTTP call from the database. |
+| **Voice Ordering (STT/TTS)** | Client-side browser Web Speech API (`en-IN` / `hi-IN`) | Zero server cost, low latency, and no raw audio stored on backend; falls back gracefully to normal text chat in browsers without Web Speech support. Recognized speech always populates the composer for explicit review before sending. |
+| **Weather Data** | Cached Open-Meteo API (`15 min` TTL) with deterministic fallback | Free with no API key required and SSRF-safe numeric coords; if Open-Meteo is unreachable, recommendations still return time-based picks without failing requests. |
+| **Group Order Concurrency** | Dedicated `group_orders*` tables + `version` column + base-row `SELECT ... FOR UPDATE` | Keeps solo `carts` (`user_id` unique) untouched and prevents race conditions/duplicate checkouts on PostgreSQL without locking nullable outer joins. |
+| **Live Order Tracking (G3)** | Authenticated SSE via `fetch()` (`GET /api/orders/{id}/stream`) | Keeps JWT Bearer tokens out of URL query strings (unlike browser `EventSource`) and works cleanly over standard HTTP/1.1 proxies with heartbeats. Polling DB every 2s per active stream is simple for MVP; Redis Pub/Sub would replace it at high scale. |

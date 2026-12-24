@@ -395,3 +395,20 @@ npx @modelcontextprotocol/inspector
 - **Transport**: `Streamable HTTP`
 - **URL**: `https://twiggy-genie-api-dapm.onrender.com/mcp`
 - **Header**: `Authorization: Bearer <token from POST /api/eval/token>`
+
+---
+
+## Test Access & Evaluation Logins
+No hardcoded passwords or demo accounts are committed. To test immediately:
+- **Web App**: Create any account at https://twiggy-genie-food-platform.vercel.app/signup with your preferred city, diet (`veg`, `jain`, `eggetarian`, `nonveg`), allergens, and budget.
+- **Automated / MCP Tests**: Call `POST https://twiggy-genie-api-dapm.onrender.com/api/eval/token` with `{"diet": "veg", "allergens": ["peanuts"], "city": "Pune", "budget": 500}` to receive a fresh isolated Bearer token usable across both REST `/api/*` and `/mcp`.
+
+---
+
+## AI Usage Log
+| Area | How AI Assistance Was Used | Verification & Ownership |
+| --- | --- | --- |
+| **Architecture & Scaffolding** | Drafted modular FastAPI + SQLAlchemy + Next.js App Router structure, Alembic migrations, and MCP server wiring (`FastMCP`, Streamable HTTP at `/mcp`). | Manually reviewed, migrated on live Neon PostgreSQL, and verified via `prod_smoke_test.py`. |
+| **Safety Guardrails & Evals** | Implemented backend safety validators (`safety.py`), prompt-injection sanitizer (`sanitizer.py`), `run_evals.py` (40 intents + 10 adversarial traps), and documented failure fixes (`INTENT-01` total-inclusive budget, `_extract_quantity()`, bare `kar do` approval-gate fix). | Verified with `62` pytest tests and reproducible eval reports (`evals/reports/`). |
+| **Bonus Features** | Implemented browser Web Speech voice ordering (`useVoiceIO.ts`), Hinglish/Hindi NLU hardening, Group Orders with HMAC-hashed invite links & bill splits, Open-Meteo weather/time recommendations, and G3 live SSE order tracking. | Verified live on Neon PostgreSQL, Render, and Vercel (including fixing PostgreSQL `FOR UPDATE` on nullable outer joins). |
+| **Runtime AI (Genie)** | Uses **Gemini (`gemini-3.5-flash-lite`)** via `google-genai` strictly for tool-calling over the real `/mcp` endpoint; never accesses the database directly or bypasses backend guardrails. | Rate-limit backoff wraps only read-only inference calls; mutations are never auto-retried. |
