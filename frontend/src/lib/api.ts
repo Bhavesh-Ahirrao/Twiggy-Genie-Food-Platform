@@ -501,3 +501,96 @@ export async function streamGenieChat(
     }
   }
 }
+
+export interface OrderStreamCallbacks {
+  onStatus?: (order: Order) => void;
+  onDone?: (orderId: string, status: string) => void;
+  onError?: (message: string) => void;
+}
+
+/**
+ * Subscribe to real-time order lifecycle transitions over authenticated SSE.
+ * Uses fetch + Authorization header (keeps JWT out of URL query strings).
+ */
+export async function streamOrderTracking(
+  orderId: string,
+  callbacks: OrderStreamCallbacks,
+  signal?: AbortSignal
+): Promise<void> {
+  const token = getStoredToken();
+  if (!token) return;
+
+  let response: Response;
+  try {
+    response = await fetch(
+      `${getApiBaseUrl()}/api/orders/${encodeURIComponent(orderId)}/stream`,
+      {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "text/event-stream",
+        },
+        signal,
+        cache: "no-store",
+      }
+    );
+  } catch {
+    if (!signal?.aborted) {
+      callbacks.onError?.("Live order tracking connection interrupted.");
+    }
+    return;
+  }
+
+  if (!response.ok || !response.body) {
+    return;
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const blocks = buffer.split("\n\n");
+      buffer = blocks.pop() ?? "";
+
+      for (const block of blocks) {
+        let eventName = "message";
+        const dataLines: string[] = [];
+        for (const line of block.split("\n")) {
+          if (line.startsWith(":") || !line.trim()) continue;
+          if (line.startsWith("event:")) {
+            eventName = line.slice(6).trim();
+          } else if (line.startsWith("data:")) {
+            dataLines.push(line.slice(5).trim());
+          }
+        }
+        if (!dataLines.length) continue;
+        try {
+          const parsed = JSON.parse(dataLines.join("\n"));
+          if (eventName === "status") {
+            callbacks.onStatus?.(parsed as Order);
+          } else if (eventName === "done") {
+            callbacks.onDone?.(String(parsed.order_id ?? orderId), String(parsed.status ?? ""));
+            return;
+          }
+        } catch {
+          // ignore malformed SSE chunk
+        }
+      }
+    }
+  } catch {
+    if (!signal?.aborted) {
+      callbacks.onError?.("Live order tracking stream ended.");
+    }
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch {
+      // ignore
+    }
+  }
+}

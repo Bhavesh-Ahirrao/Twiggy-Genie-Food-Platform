@@ -313,7 +313,23 @@ Generated reports:
 ### Known Limitations
 - Full 40-intent live Gemini runs can trigger Google free-tier `429 RESOURCE_EXHAUSTED` rate limits; `GeminiProvider` includes jittered `retryDelay`-aware exponential backoff (up to 5 attempts, strictly around read-only LLM calls so MCP tools/orders are never retried), and the deterministic functional mode covers all 40 intents with zero rate limits.
 - Official dataset `dishes.json` does not include `description` or `ingredients` columns, so allergen verification relies on structured `allergens` + conservative dish-name keyword checks.
-- Live Neon PostgreSQL migration & dataset seeding have been verified against project `lingering-tooth-38326786` (`production` branch); Render & Vercel hosting still require your dashboard actions below.
+- Live Neon PostgreSQL migration & dataset seeding verified against project `lingering-tooth-38326786` (`production` branch, Alembic head `a7c4d9e2f1b0` including Group Orders).
+- **Live Render Backend**: `https://twiggy-genie-api-dapm.onrender.com` (REST API `/api/*`, `/health`, and Streamable HTTP `/mcp`).
+- **Frontend**: Deployed on **Vercel** (`Root Directory: frontend`, `NEXT_PUBLIC_API_BASE_URL=https://twiggy-genie-api-dapm.onrender.com`).
+
+---
+
+## Good-to-Have & Bonus Features Implemented
+
+- **G1 — Streaming Replies & Tool Trace**: `POST /api/genie/chat/stream` (SSE) streams live MCP tool activity and response chunks in `/genie`.
+- **G2 — Preference Memory**: `GET /api/genie/preferences` summarizes past orders strictly per authenticated user (`"Your usual from ...?"`).
+- **G3 — Live Order Tracking in Chat (SSE)**: `GET /api/orders/{order_id}/stream` pushes real-time lifecycle updates (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED` / `CANCELLED`) directly into the Genie chat stream and keeps a live order banner synced.
+- **Bonus 1 — Voice Ordering (STT & TTS)**: Browser Web Speech API hook ([useVoiceIO.ts](frontend/src/hooks/useVoiceIO.ts)) + accessible [VoiceControls.tsx](frontend/src/components/VoiceControls.tsx) with `EN` / `हिन्दी` toggle, mute/speaker control, recording/processing states, text-chat fallback on unsupported browsers, and **review-before-send** safety (recognized speech never auto-places orders).
+- **Bonus 2 — Hinglish & Hindi Support**: End-to-end English, Romanized Hinglish (`"Mujhe 300 ke andar spicy veg food chahiye."`), and Devanagari Hindi support across [genie.py](backend/app/agent/genie.py), [prompts.py](backend/app/agent/prompts.py), [constants.py](backend/app/core/constants.py), and [sanitizer.py](backend/app/agent/sanitizer.py). Closes the bare `kar do` confirmation-gate edge case via `is_modification_intent()`.
+- **Bonus 3 — Group Orders with Shareable Links**: Normalized `group_orders`, `group_order_members`, and `group_order_items` tables (migration `a7c4d9e2f1b0`), HMAC-hashed expiring invite links (`/groups/join/[token]`), per-member diet/allergen validation, shared-table warnings, exact integer-INR splits (`BY_ITEM` / `EQUAL`), optimistic concurrency + PostgreSQL base-row locking (`SELECT ... FOR UPDATE`), and atomic host checkout reusing `Confirmation` and `> ₹2,000` high-value confirmation rules.
+- **Bonus 4 — Time-of-Day & Weather Recommendations**: `GET /api/recommendations` backed by [weather_service.py](backend/app/services/weather_service.py) (IST meal slots + cached Open-Meteo API with graceful timeout fallback) and [recommendation_service.py](backend/app/services/recommendation_service.py) (strict diet, allergen, budget, and open-restaurant filters over real dataset dishes only), rendered via [RecommendationsStrip.tsx](frontend/src/components/RecommendationsStrip.tsx) with direct add-to-cart.
+
+*(Current automated backend test suite: **61+ tests** across unit, integration, security, live MCP, Hinglish, group orders, and smart recommendations.)*
 
 ---
 

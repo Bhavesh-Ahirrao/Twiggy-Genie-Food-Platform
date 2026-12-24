@@ -1,12 +1,15 @@
 """Authenticated order preview, placement, tracking, cancellation, and simulator routes."""
 
+import asyncio
+import json
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, Header, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user_context
-from app.db.session import get_db
+from app.db.session import get_db, get_session_factory
 from app.schemas.commerce import (
     OrderCancelRequest,
     OrderItemResponse,
@@ -147,4 +150,53 @@ def simulate_next_status(
     """Advance an owned active order to the next lifecycle state for testing/demo."""
     return _to_order_response(
         advance_order_status(db, order_id, owner_user_id=user_context.user_id)
+    )
+
+
+@router.get("/{order_id}/stream", tags=["Orders"])
+async def stream_order_status(
+    order_id: str,
+    user_context: UserContext = Depends(get_current_user_context),
+    db: Session = Depends(get_db),
+) -> StreamingResponse:
+    """Push real-time order lifecycle transitions over SSE (ownership verified upfront)."""
+    # Verify ownership before opening the streaming response (returns 404 if not owned)
+    initial_order = get_order(db, user_context, order_id)
+    initial_payload = _to_order_response(initial_order).model_dump(mode="json")
+
+    async def _event_stream():
+        last_status = initial_payload["status"]
+        yield f"event: status\ndata: {json.dumps(initial_payload, ensure_ascii=False)}\n\n"
+
+        if last_status in ("DELIVERED", "CANCELLED"):
+            yield f"event: done\ndata: {json.dumps({'order_id': order_id, 'status': last_status})}\n\n"
+            return
+
+        session_factory = get_session_factory()
+        for _ in range(180):  # ~6 minutes max per SSE connection
+            await asyncio.sleep(2.0)
+            try:
+                with session_factory() as poll_db:
+                    current = get_order(poll_db, user_context, order_id)
+                    payload = _to_order_response(current).model_dump(mode="json")
+            except Exception:
+                break
+
+            if payload["status"] != last_status:
+                last_status = payload["status"]
+                yield f"event: status\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+                if last_status in ("DELIVERED", "CANCELLED"):
+                    yield f"event: done\ndata: {json.dumps({'order_id': order_id, 'status': last_status})}\n\n"
+                    return
+            else:
+                yield ": keep-alive\n\n"
+
+    return StreamingResponse(
+        _event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
     )

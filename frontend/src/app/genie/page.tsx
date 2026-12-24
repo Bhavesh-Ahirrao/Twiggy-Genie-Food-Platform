@@ -17,10 +17,17 @@ import {
   X,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
-import { ApiError, api, streamGenieChat } from "@/lib/api";
-import { formatAllergenLabel, formatDietLabel, formatINR } from "@/lib/format";
+import { ApiError, api, streamGenieChat, streamOrderTracking } from "@/lib/api";
+import {
+  formatAllergenLabel,
+  formatDietLabel,
+  formatINR,
+  formatStatusLabel,
+  getStatusBadgeClasses,
+} from "@/lib/format";
 import type {
   ConversationSummary,
+  Order,
   PreferenceMemory,
   ToolTraceEntry,
 } from "@/lib/types";
@@ -68,6 +75,9 @@ export default function GenieChatPage() {
   const [expandedTraces, setExpandedTraces] = useState<Record<string, boolean>>({});
   const [hasPendingConfirmation, setHasPendingConfirmation] = useState(false);
   const [voiceDraftNote, setVoiceDraftNote] = useState(false);
+  const [trackedOrderId, setTrackedOrderId] = useState<string | null>(null);
+  const [liveOrder, setLiveOrder] = useState<Order | null>(null);
+  const lastPushedStatusRef = useRef<string | null>(null);
 
   const voice = useVoiceIO({
     initialLocale: "en-IN",
@@ -107,6 +117,43 @@ export default function GenieChatPage() {
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, sending]);
+
+  // G3: Push live order status updates directly into the Genie chat via SSE
+  useEffect(() => {
+    if (!user || !trackedOrderId) return;
+    const controller = new AbortController();
+    lastPushedStatusRef.current = null;
+
+    void streamOrderTracking(
+      trackedOrderId,
+      {
+        onStatus: (order) => {
+          setLiveOrder(order);
+          const statusKey = `${order.id}:${order.status}`;
+          if (lastPushedStatusRef.current === statusKey) return;
+          lastPushedStatusRef.current = statusKey;
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: `order_evt_${order.id}_${order.status}_${Date.now()}`,
+              role: "assistant",
+              content: `📦 Live Order Update (${order.restaurant_name}): Status is now ${formatStatusLabel(
+                order.status
+              )} · ETA ~${order.eta_minutes} mins · Order ID ${order.id.slice(0, 8)}…`,
+            },
+          ]);
+        },
+        onDone: () => {
+          // Stream reached terminal DELIVERED or CANCELLED state
+        },
+      },
+      controller.signal
+    );
+
+    return () => {
+      controller.abort();
+    };
+  }, [user, trackedOrderId]);
 
   const startNewChat = () => {
     voice.stopSpeaking();
@@ -197,6 +244,9 @@ export default function GenieChatPage() {
           onDone: (resp) => {
             setConversationId(resp.conversation_id);
             setHasPendingConfirmation(Boolean(resp.pending_confirmation));
+            if (resp.active_order_id) {
+              setTrackedOrderId(resp.active_order_id);
+            }
             setMessages((prev) =>
               prev.map((m) =>
                 m.id === assistantMsgId
@@ -365,6 +415,29 @@ export default function GenieChatPage() {
 
         {/* Messages area */}
         <div className="flex-1 overflow-y-auto px-4 py-4">
+          {liveOrder && (
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand-200 bg-brand-50/70 px-3.5 py-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="h-2 w-2 animate-pulse rounded-full bg-brand-600" aria-hidden="true" />
+                <span className="font-semibold text-navy-900">
+                  Live Order: {liveOrder.restaurant_name}
+                </span>
+                <span
+                  className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${getStatusBadgeClasses(
+                    liveOrder.status
+                  )}`}
+                >
+                  {formatStatusLabel(liveOrder.status)}
+                </span>
+              </div>
+              <Link
+                href={`/orders/${liveOrder.id}`}
+                className="font-semibold text-brand-700 hover:underline"
+              >
+                Open Tracker →
+              </Link>
+            </div>
+          )}
           {error && (
             <StatusAlert
               variant="error"
@@ -582,7 +655,10 @@ export default function GenieChatPage() {
       {/* RIGHT PANEL: Live Cart (Desktop) */}
       <aside aria-label="Live cart and order confirmation" className="hidden min-h-0 lg:col-span-4 lg:block">
         <CartPanel
-          onOrderPlaced={(orderId) => router.push(`/orders/${orderId}`)}
+          onOrderPlaced={(orderId) => {
+            setTrackedOrderId(orderId);
+            setHasPendingConfirmation(false);
+          }}
         />
       </aside>
 
